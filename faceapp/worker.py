@@ -47,16 +47,17 @@ def execute(request_file):
                 scan(p,log,req.get("limit"))
             if req.get("game") and not req.get("source"):
                 game = Path(req["game"])
-                archives = [game/"Data/dt36_g4.cpk"]
+                # dt32_g4.cpk holds the Edit Mode hairstyle bank: the widest variety of hair.
+                archives = [game/"Data/dt36_g4.cpk",game/"Data/dt32_g4.cpk"]
                 # Football Life ships its real faces in large facepack archives under download/.
                 archives += sorted(p for p in game.glob("download/*.cpk")
                                    if "_fa" in p.stem.lower() and p.stat().st_size > 64<<20)
+                limit = max(1,int(req.get("limit") or 40))
                 for cpk in archives:
-                    if len(items())>=8:
-                        break
                     if cpk.exists():
                         try:
-                            scan(cpk,log,8-len(items()))
+                            log(f"Importing up to {limit} new hairstyles from {cpk.name}")
+                            scan(cpk,log,limit)
                         except InterruptedError:
                             raise
                         except Exception as e:

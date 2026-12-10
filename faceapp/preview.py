@@ -15,7 +15,21 @@ class OrbitView(QOpenGLWidget):
         self.centre = np.zeros(3)
         self.span = .28
         self.setMinimumSize(260,300)
-        self.setToolTip("Drag to rotate. Scroll to zoom. Double-click to reset.")
+        self.setToolTip("Drag to rotate (left or right button). Scroll to zoom. Arrow keys rotate. Double-click to reset.")
+        self.setFocusPolicy(C.Qt.FocusPolicy.StrongFocus)
+        self.setMouseTracking(False)
+        self.changed = None
+
+    def set_view(self,yaw=None,pitch=None,zoom=None):
+        if yaw is not None:
+            self.yaw = (float(yaw)+180)%360-180
+        if pitch is not None:
+            self.pitch = float(np.clip(pitch,-80,80))
+        if zoom is not None:
+            self.zoom = float(np.clip(zoom,.5,3.))
+        if self.changed:
+            self.changed(self.yaw)
+        self.update()
 
     def load(self,path):
         from .surface import camera, surfaces
@@ -31,9 +45,7 @@ class OrbitView(QOpenGLWidget):
             gl.glDeleteTextures(list(self.textures.values()))
         self.textures = {}
         self.doneCurrent()
-        self.yaw = self.pitch = 0.
-        self.zoom = 1.
-        self.update()
+        self.set_view(0,0,1)
 
     def initializeGL(self):
         gl.glClearColor(.095,.114,.13,1)
@@ -85,24 +97,36 @@ class OrbitView(QOpenGLWidget):
 
     def mousePressEvent(self,event):
         self.anchor = event.position()
+        self.setFocus()
+        event.accept()
 
     def mouseMoveEvent(self,event):
-        if self.anchor is not None:
-            delta = event.position()-self.anchor
-            self.yaw += delta.x()*.55
-            self.pitch = np.clip(self.pitch+delta.y()*.45,-80,80)
-            self.anchor = event.position()
-            self.update()
+        if self.anchor is None or not event.buttons():
+            return
+        delta = event.position()-self.anchor
+        self.anchor = event.position()
+        self.set_view(self.yaw+delta.x()*.55,self.pitch+delta.y()*.45)
+        event.accept()
 
     def mouseReleaseEvent(self,event):
         self.anchor = None
+        event.accept()
 
     def wheelEvent(self,event):
-        self.zoom = np.clip(self.zoom*1.15**(event.angleDelta().y()/120),.5,3.)
-        self.update()
+        self.set_view(zoom=self.zoom*1.15**(event.angleDelta().y()/120))
+        event.accept()
+
+    def keyPressEvent(self,event):
+        k = C.Qt.Key
+        step = {k.Key_Left:(-15,0),k.Key_Right:(15,0),k.Key_Up:(0,-10),k.Key_Down:(0,10)}.get(event.key())
+        if step:
+            self.set_view(self.yaw+step[0],self.pitch+step[1])
+        elif event.key() in (k.Key_Plus,k.Key_Equal):
+            self.set_view(zoom=self.zoom*1.15)
+        elif event.key()==k.Key_Minus:
+            self.set_view(zoom=self.zoom/1.15)
+        else:
+            super().keyPressEvent(event)
 
     def mouseDoubleClickEvent(self,event):
-        self.pitch = self.yaw = 0
-        self.zoom = 1
-        self.update()
-
+        self.set_view(0,0,1)

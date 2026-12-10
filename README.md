@@ -38,10 +38,12 @@ Real-player templates use a complete native head and its referenced textures. Th
 1. Drop one or more JPG, JPEG, PNG, or WebP photographs into **Source photographs**. Include a clear frontal, neutral-expression photo of one person. Additional views should show the same person. Even lighting, visible ears and a visible hairline help.
 2. Enter the **Player ID**. The optional name is saved in the export report. Use an existing player slot for in-game testing.
 3. Click **Generate & Install Face**. The app selects a hairstyle, fits the native vertices, projects the photographs, regenerates native texture mipmaps, reopens the package, and installs it. **Generate Face** writes an export for inspection without installing it.
-4. Drag the resulting 3D preview to rotate, scroll to zoom, or double-click to reset. Select **View source** to compare with the selected photo. **Open export folder** opens the generated result.
+4. Drag the resulting 3D preview to rotate (or use the arrow keys, the ◀ ▶ buttons and the slider under it), scroll to zoom, or double-click to reset. Select **View source** to compare with the selected photo. **Open export folder** opens the generated result.
 5. Restart Sider and PES to load the dedicated LiveCPK root. Inspect the selected player in Edit Mode.
 
 **Likeness tips (0.1.3).** The sharpest frontal photo drives the face: views whose face is less than about half as wide are only used lightly, because averaging them blurs and ghosts the result. Smiling or open-mouth photos are detected automatically; their lips and teeth are not projected and they do not reshape the mouth or lower eyelids, so the native closed mouth is kept. A neutral photo with closed lips gives the best mouth. The photographed skin tone is carried smoothly onto the forehead, scalp, ears and neck, so there is no visible mask edge. A hair colour of #000000 now gives truly black hair.
+
+**More hairstyles.** Setup imports up to **New hairstyles per source** (default 40) new heads from each game archive, including the Edit Mode hairstyle bank in `Data\dt32_g4.cpk` and the Football Life facepacks. Run **Setup & library** again to add more; hairstyles already imported are kept.
 
 ### Adjust face colour and soften the edges
 
