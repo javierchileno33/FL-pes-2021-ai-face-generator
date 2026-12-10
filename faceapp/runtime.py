@@ -22,6 +22,7 @@ BLENDER = TOOLS / "blender-4.5.3-windows-x64" / "blender.exe"
 TEXCONV = TOOLS / "texconv.exe"
 ASSETS = Path(getattr(sys, "_MEIPASS", ROOT))
 LOCK = ASSETS / "components.json"
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AI-Face-Generator"
 VERSION = (ASSETS / "VERSION").read_text().strip() if (ASSETS / "VERSION").is_file() else "dev"
 sys.path.insert(0, str(TOOLS / "python"))
 
@@ -49,10 +50,21 @@ def setup(log=print):
             with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as f:
                 part = Path(f.name)
             try:
-                with urllib.request.urlopen(item["url"], timeout=120) as response, part.open("wb") as f:
-                    shutil.copyfileobj(response, f)
-                if sha(part) != item["sha256"]:
-                    raise ValueError(f"Download checksum mismatch for {dest.name}. Run setup again.")
+                errors = []
+                for url in [item["url"], *item.get("mirrors", [])]:
+                    try:
+                        # Some servers (download.blender.org) answer 403 to Python's default User-Agent.
+                        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+                        with urllib.request.urlopen(request, timeout=120) as response, part.open("wb") as f:
+                            shutil.copyfileobj(response, f)
+                        if sha(part) != item["sha256"]:
+                            raise ValueError("checksum mismatch")
+                        break
+                    except (OSError, ValueError) as e:
+                        errors.append(f"{url.split('/')[2]}: {e}")
+                        log(f"Download from {url.split('/')[2]} failed ({e}); trying the next source")
+                else:
+                    raise ValueError(f"Could not download {dest.name}. " + "; ".join(errors))
                 os.replace(part, dest)
             finally:
                 part.unlink(missing_ok=True)
