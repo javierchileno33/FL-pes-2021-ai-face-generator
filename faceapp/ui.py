@@ -123,6 +123,11 @@ class SetupDialog(W.QDialog):
         msg.setWordWrap(True)
         root.addWidget(msg)
         root.addStretch()
+        thanks = label('Based on the original <a href="https://github.com/AKralani/pes-2021-ai-face-generator">'
+                       'PES 2021 AI Face Generator by AKralani</a>. Thank you!',"muted")
+        thanks.setOpenExternalLinks(True)
+        thanks.setTextFormat(C.Qt.TextFormat.RichText)
+        root.addWidget(thanks)
         buttons = W.QDialogButtonBox(W.QDialogButtonBox.StandardButton.Cancel)
         buttons.addButton("Run setup",W.QDialogButtonBox.ButtonRole.AcceptRole)
         buttons.accepted.connect(self.accept)

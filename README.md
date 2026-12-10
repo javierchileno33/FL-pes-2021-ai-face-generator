@@ -1,5 +1,7 @@
 # Football Life & PES 2021 AI Face Generator
 
+> **Acknowledgements.** This app is based on the original PES 2021 AI Face Generator by AKralani: [AKralani/pes-2021-ai-face-generator](https://github.com/AKralani/pes-2021-ai-face-generator). Many thanks to the original author.
+
 > **Alpha version.** Some features may not work as expected, and you may encounter bugs.
 
 A local Windows desktop application that fits a photographed face to an existing PES 2021 head, bakes the photographs into its native skin texture, and installs the resulting player package through Sider 7 LiveCPK. The app takes the photographs and player ID in its main window.

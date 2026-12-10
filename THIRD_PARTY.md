@@ -1,5 +1,9 @@
 # Third-party software, models and assets
 
+## Acknowledgements
+
+This project is based on the original PES 2021 AI Face Generator by AKralani: [AKralani/pes-2021-ai-face-generator](https://github.com/AKralani/pes-2021-ai-face-generator).
+
 ## Windows distribution
 
 The executable distribution uses a dynamically loaded Python and Qt runtime. Wheel-supplied license files and third-party notices are collected under `licenses/` by the release script. Installed package versions are recorded in `requirements.lock`. The corresponding upstream source distributions are available from the projects and package index links below.
