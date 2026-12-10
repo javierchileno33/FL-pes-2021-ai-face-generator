@@ -2,7 +2,7 @@
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules, copy_metadata
 from pathlib import Path
 
-datas = [('components.json','.'), ('hairstyle-prompts.json','.'), ('scripts/blender_thumbnail.py','scripts')]
+datas = [('components.json','.'), ('VERSION','.'), ('hairstyle-prompts.json','.'), ('scripts/blender_thumbnail.py','scripts')]
 for name in ('mediapipe','PyOpenGL','numpy','scipy','pillow','PySide6_Essentials',
              'PySide6_Addons','shiboken6','opencv-contrib-python','certifi'):
     datas += copy_metadata(name)

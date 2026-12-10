@@ -1,0 +1,53 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          architecture: x64
+
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.lock
+
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m unittest tests.test_discovery -v
+
+      - name: Build
+        run: |
+          python -m PyInstaller --noconfirm "Face Generator.spec"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/release_notices.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          $tag = "v$version"
+          $zip = "dist/FL-PES-2021-Face-Generator-Windows-x64.zip"
+          $asset = "dist/FL-PES-2021-Face-Generator-$version-Windows-x64.zip"
+          Copy-Item $zip $asset
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release $tag already exists; uploading the new build to it."
+            gh release upload $tag $asset --clobber
+          } else {
+            gh release create $tag $asset --title "AI Face Generator $version" --latest --notes "Football Life & PES 2021 AI Face Generator $version. Download the zip, extract it and run Face Generator.exe."
+          }
+          exit $LASTEXITCODE

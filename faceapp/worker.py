@@ -46,11 +46,23 @@ def execute(request_file):
             for p in sources:
                 scan(p,log,req.get("limit"))
             if req.get("game") and not req.get("source"):
-                cpk = Path(req["game"])/"Data/dt36_g4.cpk"
-                if cpk.exists() and len(items())<8:
-                    scan(cpk,log,8-len(items()))
+                game = Path(req["game"])
+                archives = [game/"Data/dt36_g4.cpk"]
+                # Football Life ships its real faces in large facepack archives under download/.
+                archives += sorted(p for p in game.glob("download/*.cpk")
+                                   if "_fa" in p.stem.lower() and p.stat().st_size > 64<<20)
+                for cpk in archives:
+                    if len(items())>=8:
+                        break
+                    if cpk.exists():
+                        try:
+                            scan(cpk,log,8-len(items()))
+                        except InterruptedError:
+                            raise
+                        except Exception as e:
+                            log(f"Skipped {cpk.name}: {e}")
             if not items():
-                raise ValueError("No compatible head was imported. Select a PES facepack folder or face CPK in Setup.")
+                raise ValueError("No compatible head was imported. Select a Football Life / PES facepack folder or face CPK in Setup.")
             result = dict(count=len(items()),hardware=runtime.hardware())
         elif req["action"] in ("restore","uninstall"):
             from .sider import restore,uninstall

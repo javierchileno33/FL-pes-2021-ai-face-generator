@@ -22,6 +22,7 @@ BLENDER = TOOLS / "blender-4.5.3-windows-x64" / "blender.exe"
 TEXCONV = TOOLS / "texconv.exe"
 ASSETS = Path(getattr(sys, "_MEIPASS", ROOT))
 LOCK = ASSETS / "components.json"
+VERSION = (ASSETS / "VERSION").read_text().strip() if (ASSETS / "VERSION").is_file() else "dev"
 sys.path.insert(0, str(TOOLS / "python"))
 
 
@@ -72,24 +73,111 @@ def hardware():
         return "CPU mode • NVIDIA adapter unavailable"
 
 
-def discover():
-    paths = []
-    for c in "CDEFGHIJKLMNOPQRSTUVWXYZ":
-        paths.extend([Path(f"{c}:/SteamLibrary"), Path(f"{c}:/Program Files (x86)/Steam")])
-    for base in list(paths):
-        vdf = base / "steamapps/libraryfolders.vdf"
+GAME_ARCHIVES = ("Data/dt00_x64.cpk", "Data/dt36_g4.cpk")
+SEARCH_DIRS = ("", "Games", "Juegos", "Program Files", "Program Files (x86)",
+               "Program Files (x86)/Steam/steamapps/common", "SteamLibrary/steamapps/common")
+
+
+def _children(folder):
+    try:
+        return [p for p in Path(folder).iterdir() if p.is_dir()]
+    except OSError:
+        return []
+
+
+def _exe_name(ini):
+    """Return the exe.name declared in a sider.ini, or an empty string."""
+    import re
+    try:
+        text = Path(ini).read_bytes().decode("utf-8-sig", errors="replace").replace("\x00", "")
+    except OSError:
+        return ""
+    match = re.search(r'^\s*exe\.name\s*=\s*"?\\?([^"\r\n]+?)"?\s*$', text, re.I | re.M)
+    return match[1].strip().lstrip("\\/") if match else ""
+
+
+def game_kind(game):
+    """Football Life or PES 2021, from the executables in the game folder."""
+    game = Path(game)
+    try:
+        names = [p.name.lower() for p in game.iterdir() if p.suffix.lower() == ".exe"]
+    except OSError:
+        names = []
+    if any(n.startswith(("fl_", "fl ", "fl20", "football life")) for n in names) or "football life" in game.name.lower():
+        return "Football Life"
+    return "PES 2021"
+
+
+def is_game(folder):
+    folder = Path(folder)
+    try:
+        if not all((folder / a).is_file() for a in GAME_ARCHIVES):
+            return False
+        return any(p.suffix.lower() == ".exe" for p in folder.iterdir())
+    except OSError:
+        return False
+
+
+def sider_candidates(game):
+    """sider.ini folders for a game: its root, SiderAddons and other direct subfolders."""
+    game = Path(game)
+    found = []
+    for folder in [game, *_children(game)]:
+        if (folder / "sider.ini").is_file() and folder not in found:
+            found.append(folder)
+    def score(folder):
+        exe = _exe_name(folder / "sider.ini")
+        matches = bool(exe) and (game / exe).is_file()
+        log = folder / "sider.log"
+        return (matches, log.stat().st_mtime if log.exists() else 0, folder.name.lower() == "sideraddons")
+    found.sort(key=score, reverse=True)
+    return found
+
+
+def _roots():
+    bases = []
+    if os.name == "nt":
+        for c in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+            drive = Path(f"{c}:/")
+            if drive.exists():
+                bases.extend(drive / d for d in SEARCH_DIRS)
+        home = Path.home()
+        bases.extend(home / d for d in ("Desktop", "Downloads", "Documents", "Games"))
+    libraries = [b.parent.parent for b in bases if b.as_posix().lower().endswith("steamapps/common")]
+    for lib in libraries:
+        vdf = lib / "steamapps/libraryfolders.vdf"
         if vdf.exists():
             import re
-            paths.extend(Path(p.replace("\\\\", "\\")) for p in re.findall(
+            bases.extend(Path(p.replace("\\\\", "\\")) / "steamapps/common" for p in re.findall(
                 r'"path"\s+"([^"]+)"', vdf.read_text(errors="replace")))
-    for base in paths:
-        game = base / "steamapps/common/eFootball PES 2021"
-        if (game / "PES2021.exe").is_file():
-            candidates = [p.parent for p in game.glob("*/sider.ini")]
-            if (game / "sider.ini").exists():
-                candidates.append(game)
-            candidates.sort(key=lambda p: ((p / "sider.log").stat().st_mtime
-                                           if (p / "sider.log").exists() else 0, p.name), reverse=True)
-            return game, candidates
-    return None, []
+    return bases
 
+
+def discover_all(bases=None):
+    """Every Football Life / PES 2021 installation found, best first.
+
+    Each item is (kind, game, sider folders). Football Life comes first, then the
+    installation whose Sider ran most recently."""
+    seen, games = set(), []
+    for base in (_roots() if bases is None else [Path(b) for b in bases]):
+        for folder in [base, *_children(base)]:
+            key = str(folder).lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            if is_game(folder):
+                games.append((game_kind(folder), folder, sider_candidates(folder)))
+    def score(item):
+        kind, game, siders = item
+        log = siders[0] / "sider.log" if siders else None
+        return (kind == "Football Life", bool(siders), log.stat().st_mtime if log and log.exists() else 0)
+    games.sort(key=score, reverse=True)
+    return games
+
+
+def discover(bases=None):
+    found = discover_all(bases)
+    if not found:
+        return None, []
+    _, game, siders = found[0]
+    return game, siders

@@ -91,16 +91,28 @@ class SetupDialog(W.QDialog):
         form = W.QFormLayout()
         root.addLayout(form)
         self.fields = {}
-        for key,title in [("game","PES 2021"),("sider","Sider 7"),("source","Extra template source"),("export","Export folder")]:
+        for key,title in [("game","Game (Football Life / PES 2021)"),("sider","Sider 7"),("source","Extra template source"),("export","Export folder")]:
             field = W.QLineEdit(config.get(key,""))
             row = W.QHBoxLayout()
             row.addWidget(field)
             row.addWidget(button("Folder…",lambda _,f=field:self.choose(f)))
+            if key=="game":
+                row.addWidget(button("Detect",lambda _:self.detect(True)))
+                field.setPlaceholderText("Folder with FL_2027.exe / PES2021.exe and Data\\")
+                field.editingFinished.connect(self.game_changed)
             if key=="source":
                 row.addWidget(button("Archive…",lambda _,f=field:self.choose(f,True)))
                 field.setPlaceholderText("Use detected LiveCPK roots and game archive")
             form.addRow(title,row)
             self.fields[key] = field
+        self.detected = label("","muted")
+        self.detected.setWordWrap(True)
+        root.addWidget(self.detected)
+        if not runtime.is_game(self.fields["game"].text()) or not (
+                Path(self.fields["sider"].text())/"sider.ini").is_file():
+            self.detect(False)
+        else:
+            self.describe()
         self.limit = W.QSpinBox()
         self.limit.setRange(1,10000)
         self.limit.setValue(8)
@@ -115,13 +127,45 @@ class SetupDialog(W.QDialog):
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
 
+    def describe(self,extra=""):
+        game = self.fields["game"].text()
+        text = (runtime.game_kind(game)+" detected" if runtime.is_game(game) else
+                "No Football Life / PES 2021 folder detected. Choose the folder that contains Data\\dt00_x64.cpk.")
+        self.detected.setText(text+extra)
+
+    def detect(self,force):
+        found = runtime.discover_all()
+        if not found:
+            self.describe()
+            return
+        kind,game,siders = found[0]
+        if force or not runtime.is_game(self.fields["game"].text()):
+            self.fields["game"].setText(str(game))
+        if siders and (force or not (Path(self.fields["sider"].text())/"sider.ini").is_file()):
+            self.fields["sider"].setText(str(siders[0]))
+        others = [str(g) for _,g,_ in found[1:]]
+        self.describe(" · Also found: "+", ".join(others) if others else "")
+
+    def game_changed(self):
+        game = self.fields["game"].text().strip()
+        if not runtime.is_game(game):
+            self.describe()
+            return
+        siders = runtime.sider_candidates(game)
+        current = Path(self.fields["sider"].text())
+        if siders and current not in siders:
+            self.fields["sider"].setText(str(siders[0]))
+        self.describe()
+
     def choose(self,field,archive=False):
         if archive:
-            path = W.QFileDialog.getOpenFileName(self,"Select native package",field.text(),"PES assets (*.cpk *.fpk)")[0]
+            path = W.QFileDialog.getOpenFileName(self,"Select native package",field.text(),"PES / FL assets (*.cpk *.fpk)")[0]
         else:
             path = W.QFileDialog.getExistingDirectory(self,"Select folder",field.text())
         if path:
             field.setText(path)
+            if field is self.fields.get("game"):
+                self.game_changed()
 
     def values(self):
         return {k:v.text().strip() for k,v in self.fields.items()} | {"limit":self.limit.value()}
@@ -395,15 +439,19 @@ class FaceColourDialog(W.QDialog):
 class Window(W.QMainWindow):
     def __init__(self,first_launch=True):
         super().__init__()
-        self.setWindowTitle("PES 2021 AI Face Generator")
+        self.setWindowTitle(f"Football Life & PES 2021 AI Face Generator {runtime.VERSION}")
         self.resize(1150,830)
         self.config = {}
         if CONFIG.exists():
             self.config = json.loads(CONFIG.read_text(encoding="utf8"))
-        else:
+        self.config.setdefault("export",str(runtime.ROOT/"exports"))
+        if not runtime.is_game(self.config.get("game","")) or not (
+                Path(self.config.get("sider",""))/"sider.ini").is_file():
             game,siders = runtime.discover()
-            self.config = dict(game=str(game or ""),sider=str(siders[0]) if siders else "",
-                               export=str(runtime.ROOT/"exports"))
+            if game and not runtime.is_game(self.config.get("game","")):
+                self.config["game"] = str(game)
+            if siders and not (Path(self.config.get("sider",""))/"sider.ini").is_file():
+                self.config["sider"] = str(siders[0])
         self.proc = self.job = self.last = self.hair = self.color = None
         self.paths = []
         self.face_colour = FaceColour()
@@ -414,7 +462,7 @@ class Window(W.QMainWindow):
         root.setContentsMargins(22,16,22,16)
         root.setSpacing(12)
         header = W.QHBoxLayout()
-        header.addWidget(label("PES 2021 Face Generator","title"))
+        header.addWidget(label("Football Life & PES 2021 Face Generator","title"))
         header.addStretch()
         self.setup_button = button("Setup & library",self.setup)
         header.addWidget(self.setup_button)
@@ -436,7 +484,7 @@ class Window(W.QMainWindow):
         form.addSpacing(4)
         fields = W.QFormLayout()
         self.pid = W.QLineEdit()
-        self.pid.setPlaceholderText("PES player ID")
+        self.pid.setPlaceholderText("Player ID (FL / PES)")
         self.pid.setValidator(G.QRegularExpressionValidator(C.QRegularExpression("[1-9][0-9]{0,9}")))
         self.name = W.QLineEdit()
         self.name.setPlaceholderText("Optional")
@@ -659,7 +707,7 @@ class Window(W.QMainWindow):
             self.setup()
             return
         if not self.pid.hasAcceptableInput() or not self.paths:
-            self.status.setText("Add a photograph and enter the PES player ID.")
+            self.status.setText("Add a photograph and enter the player ID.")
             return
         if install and not (Path(self.config.get("sider",""))/"sider.ini").is_file():
             self.status.setText("Select the active Sider directory in Setup before installing.")

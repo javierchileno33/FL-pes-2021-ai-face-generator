@@ -29,7 +29,7 @@ for line in (root/"requirements.lock").read_text().splitlines():
 python_license = Path(sys.base_prefix)/"LICENSE.txt"
 if python_license.is_file():
     shutil.copy2(python_license,licenses/"CPython-LICENSE.txt")
-archive = target.parent/"PES-2021-Face-Generator-Windows-x64.zip"
+archive = target.parent/"FL-PES-2021-Face-Generator-Windows-x64.zip"
 stage = archive.with_suffix(".partial")
 try:
     with zipfile.ZipFile(stage,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=2) as out:

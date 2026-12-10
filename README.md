@@ -1,4 +1,4 @@
-# PES 2021 AI Face Generator
+# Football Life & PES 2021 AI Face Generator
 
 > **Alpha version.** Some features may not work as expected, and you may encounter bugs.
 
@@ -12,7 +12,15 @@ Double-click **Launch Face Generator.cmd** in the project folder. It starts the 
 
 For another machine, copy the entire `dist/Face Generator` directory to a writable folder. Run its executable and complete setup on that machine. Local models, game assets, photographs, and development fixtures are excluded from the distributable application folder.
 
-The portable ZIP in `dist/PES-2021-Face-Generator-Windows-x64.zip` contains this same application folder. Extract the archive before launching.
+The portable ZIP in `dist/FL-PES-2021-Face-Generator-Windows-x64.zip` contains this same application folder. Extract the archive before launching.
+
+### Football Life support and automatic folder detection
+
+The app works with Football Life (for example `SP Football Life 2027`, with `FL_2027.exe`) as well as Steam PES 2021. It looks for game folders on every drive (drive roots, `Games`, `Juegos`, `Program Files`, Steam libraries, and your Desktop, Downloads and Documents). A folder counts as a game when it has `Data\dt00_x64.cpk`, `Data\dt36_g4.cpk` and an executable. Football Life is preferred when both games are installed.
+
+The Sider folder is found next to the game: its root or a direct subfolder such as `SiderAddons`. When several `sider.ini` files exist, the one whose `exe.name` matches the game executable wins, then the one whose `sider.log` is newest. In **Setup & library**, **Detect** fills both fields again, and choosing a game folder fills the Sider field. With no extra template source, setup also reads Football Life facepack archives in `download\` (`*_fa*.cpk`).
+
+Download the ready-to-run build from the repository's Releases page: extract `FL-PES-2021-Face-Generator-<version>-Windows-x64.zip` and run `Face Generator\Face Generator.exe`.
 
 ### First launch
 
