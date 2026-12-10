@@ -1,4 +1,4 @@
-"""Invoked by Blender 4.5 in background mode."""
+"""Invoked by Blender 4.5 or newer (5.x) in background mode."""
 import json
 import os
 import sys
@@ -41,11 +41,16 @@ for i,part in enumerate(cfg["meshes"]):
     key = (part["texture"],part["alpha"])
     if key not in materials:
         mat = bpy.data.materials.new("Native base colour")
-        mat.use_nodes = True
+        if hasattr(mat,"use_nodes") and not mat.use_nodes:
+            mat.use_nodes = True
         nodes = mat.node_tree.nodes
         image = nodes.new("ShaderNodeTexImage")
         image.image = bpy.data.images.load(key[0],check_existing=True)
-        shader = nodes.get("Principled BSDF")
+        shader = nodes.get("Principled BSDF") or next((n for n in nodes if n.type=="BSDF_PRINCIPLED"),None)
+        if shader is None:
+            shader = nodes.new("ShaderNodeBsdfPrincipled")
+            output = nodes.get("Material Output") or nodes.new("ShaderNodeOutputMaterial")
+            mat.node_tree.links.new(shader.outputs["BSDF"],output.inputs["Surface"])
         mat.node_tree.links.new(image.outputs["Color"],shader.inputs["Base Color"])
         if key[1]:
             mat.node_tree.links.new(image.outputs["Alpha"],shader.inputs["Alpha"])
@@ -65,8 +70,15 @@ cam.data.type = "ORTHO"
 cam.data.ortho_scale = cfg["span"]*1.07
 scene.camera = cam
 scene.world = bpy.data.worlds.new("Studio")
-scene.world.use_nodes = True
-scene.world.node_tree.nodes["Background"].inputs[0].default_value = (.45,.45,.45,1)
+if hasattr(scene.world,"use_nodes") and not scene.world.use_nodes:
+    scene.world.use_nodes = True
+wnodes = scene.world.node_tree.nodes
+background = wnodes.get("Background") or next((n for n in wnodes if n.type=="BACKGROUND"),None)
+if background is None:
+    background = wnodes.new("ShaderNodeBackground")
+    output = wnodes.get("World Output") or wnodes.new("ShaderNodeOutputWorld")
+    scene.world.node_tree.links.new(background.outputs["Background"],output.inputs["Surface"])
+background.inputs[0].default_value = (.45,.45,.45,1)
 light = bpy.data.lights.new("Softbox","AREA")
 light.energy = 13
 light.shape = "DISK"

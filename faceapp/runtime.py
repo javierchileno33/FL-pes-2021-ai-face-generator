@@ -39,10 +39,37 @@ def atomic_json(path, obj):
     os.replace(f.name, path)
 
 
+def _blender_version(path):
+    import re
+    match = re.search(r"Blender (\d+)\.(\d+)", Path(path).parent.name + " " + Path(path).parent.parent.name)
+    return (int(match[1]), int(match[2])) if match else (0, 0)
+
+
+def blender():
+    """Blender to use: PES_FACE_BLENDER, the bundled portable copy, or an installed Blender 4.x/5.x."""
+    if os.environ.get("PES_FACE_BLENDER") and Path(os.environ["PES_FACE_BLENDER"]).is_file():
+        return Path(os.environ["PES_FACE_BLENDER"])
+    if BLENDER.is_file():
+        return BLENDER
+    found = []
+    for base in (os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")):
+        found += Path(base, "Blender Foundation").glob("*/blender.exe")
+    for lib in (r"C:\Program Files (x86)\Steam", r"C:\SteamLibrary", r"D:\SteamLibrary"):
+        found += Path(lib, "steamapps/common/Blender").glob("blender.exe")
+    which = shutil.which("blender")
+    if which:
+        found.append(Path(which))
+    found = [p for p in found if p.is_file() and (_blender_version(p) == (0, 0) or _blender_version(p) >= (4, 0))]
+    found.sort(key=_blender_version, reverse=True)
+    return found[0] if found else BLENDER
+
+
 def setup(log=print):
+    installed = blender()
     for item in json.loads(LOCK.read_text()):
         dest = DATA / item["path"]
-        if dest.name == "blender.zip" and BLENDER.exists():
+        if dest.name == "blender.zip" and installed.is_file():
+            log("Using Blender at " + str(installed))
             continue
         if not dest.exists() or sha(dest) != item["sha256"]:
             log("Downloading " + dest.name)
@@ -73,7 +100,7 @@ def setup(log=print):
             with tempfile.TemporaryDirectory(dir=TOOLS) as temp, zipfile.ZipFile(dest) as z:
                 z.extractall(temp)
                 os.replace(Path(temp) / BLENDER.parent.name, BLENDER.parent)
-    version = subprocess.check_output([BLENDER, "--version"], text=True).splitlines()[0]
+    version = subprocess.check_output([blender(), "--version"], text=True).splitlines()[0]
     log(version)
 
 

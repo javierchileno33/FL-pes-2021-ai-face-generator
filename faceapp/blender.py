@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 from PIL import Image
-from .runtime import ASSETS, BLENDER
+from .runtime import ASSETS, blender
 from .surface import camera
 from .texture import read_texture
 
@@ -26,7 +26,7 @@ def thumbnail(parts,dest,log=print):
         scene = tmp/"scene.json"
         scene.write_text(json.dumps(dict(meshes=meshes,centre=centre.tolist(),span=320/scale,
                                          output=str(dest.resolve()))))
-        args = [BLENDER,"-b","--factory-startup","--python-exit-code","1","--python",
+        args = [blender(),"-b","--factory-startup","--python-exit-code","1","--python",
                 ASSETS/"scripts/blender_thumbnail.py","--",scene]
         proc = subprocess.run(args,capture_output=True,text=True,errors="replace",timeout=180)
         if proc.returncode or not dest.exists():
