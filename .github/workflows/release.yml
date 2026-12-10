@@ -39,6 +39,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = (Get-Content VERSION -Raw).Trim()
+          $flags = @("--latest")
+          if ("${{ github.ref }}" -ne "refs/heads/main") {
+            # Test builds from other branches never become the latest release.
+            $version = "$version-beta${{ github.run_number }}"
+            $flags = @("--prerelease", "--latest=false")
+          }
           $tag = "v$version"
           $zip = "dist/FL-PES-2021-Face-Generator-Windows-x64.zip"
           $asset = "dist/FL-PES-2021-Face-Generator-$version-Windows-x64.zip"
@@ -48,6 +54,6 @@ jobs:
             Write-Host "Release $tag already exists; uploading the new build to it."
             gh release upload $tag $asset --clobber
           } else {
-            gh release create $tag $asset --title "AI Face Generator $version" --latest --notes "Football Life & PES 2021 AI Face Generator $version. Download the zip, extract it and run Face Generator.exe."
+            gh release create $tag $asset --target "${{ github.sha }}" --title "AI Face Generator $version" @flags --notes "Football Life & PES 2021 AI Face Generator $version. Download the zip, extract it and run Face Generator.exe."
           }
           exit $LASTEXITCODE

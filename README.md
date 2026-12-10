@@ -41,6 +41,8 @@ Real-player templates use a complete native head and its referenced textures. Th
 4. Drag the resulting 3D preview to rotate, scroll to zoom, or double-click to reset. Select **View source** to compare with the selected photo. **Open export folder** opens the generated result.
 5. Restart Sider and PES to load the dedicated LiveCPK root. Inspect the selected player in Edit Mode.
 
+**Likeness tips (0.1.3).** The sharpest frontal photo drives the face: views whose face is less than about half as wide are only used lightly, because averaging them blurs and ghosts the result. Smiling or open-mouth photos are detected automatically; their lips and teeth are not projected and they do not reshape the mouth or lower eyelids, so the native closed mouth is kept. A neutral photo with closed lips gives the best mouth. The photographed skin tone is carried smoothly onto the forehead, scalp, ears and neck, so there is no visible mask edge. A hair colour of #000000 now gives truly black hair.
+
 ### Adjust face colour and soften the edges
 
 After adding photographs, click **Adjust face colour…**. The editor previews the fitted head using your current hairstyle selection. Raise **Match skin tone** to bring the photographed face closer to the template's skin. To choose a reference yourself, click **Pick from template…** and sample the neck or ear, or click the colour swatch to enter a custom tone. Increase **Edge softness** to feather the jaw, forehead, and edges of the projected photo. **Brightness** and **Warmth** adjust the photographed face.

@@ -137,3 +137,32 @@ class FaceColourDesktop(unittest.TestCase):
             difference = abs(rendered[projected].astype(float) - expected[projected])
             self.assertLess(np.mean(difference), 16)
             self.assertEqual(sha(source), source_hash)
+
+
+class Likeness(unittest.TestCase):
+    def test_harmonise_carries_photo_tone_beyond_the_face(self):
+        import cv2
+        from faceapp.bake import harmonise
+        native = np.full((128, 128, 3), [200, 160, 140], np.uint8)
+        photo = np.zeros((128, 128, 3), np.float32)
+        alpha = np.zeros((128, 128), np.float32)
+        photo[40:90, 40:90] = [150, 100, 80]
+        alpha[40:90, 40:90] = .94
+        gain = harmonise(native, photo, alpha, np.ones((128, 128), bool), work=64)
+        toned = (native + 8.) * np.exp(gain) - 8
+        # Inside the face the native layer already matches the photo, and far skin follows it.
+        np.testing.assert_allclose(toned[64, 64], [150, 100, 80], atol=4)
+        np.testing.assert_allclose(toned[5, 5], [150, 100, 80], atol=12)
+        step = np.abs(np.diff(toned[64, :, 0])).max()
+        self.assertLess(step, 6)
+
+    def test_black_hair_colour_reaches_black(self):
+        from faceapp import pipeline
+        img = np.full((8, 8, 4), 255, np.uint8)
+        img[:, :, :3] = 128
+        stored = {}
+        pipeline.read_texture = lambda path: __import__("PIL.Image").Image.fromarray(img)
+        pipeline.write_texture = lambda path, image: stored.setdefault("img", np.array(image))
+        part = type("P", (), dict(hair=True, tex="hair"))()
+        pipeline.tint([part], [0, 0, 0], {"hair"})
+        self.assertLess(stored["img"][0, 0, :3].max(), 25)

@@ -21,16 +21,40 @@ def rgb_image(pixels):
     return mp.Image(image_format=mp.ImageFormat.SRGB,data=np.ascontiguousarray(pixels))
 
 
-def landmarks(rgb):
+EXPRESSION = ("jawOpen","mouthSmileLeft","mouthSmileRight","eyeSquintLeft","eyeSquintRight")
+
+
+def landmarks(rgb,expression=False):
     options = V.FaceLandmarkerOptions(base_options=base("face_landmarker.task"),num_faces=2,
-        min_face_detection_confidence=.45,output_facial_transformation_matrixes=True)
+        min_face_detection_confidence=.45,output_facial_transformation_matrixes=True,
+        output_face_blendshapes=expression)
     with V.FaceLandmarker.create_from_options(options) as detector:
         r = detector.detect(rgb_image(rgb))
     if len(r.face_landmarks)!=1:
         raise ValueError("Use a photograph with one clearly visible face. Include a frontal view.")
     h,w = rgb.shape[:2]
     pts = np.array([[p.x*w,p.y*h,p.z*w] for p in r.face_landmarks[0]])
-    return pts, np.array(r.facial_transformation_matrixes[0])[:3,:3]
+    rotation = np.array(r.facial_transformation_matrixes[0])[:3,:3]
+    if not expression:
+        return pts, rotation
+    scores = {c.category_name:c.score for c in (r.face_blendshapes[0] if r.face_blendshapes else [])}
+    return pts, rotation, np.array([scores.get(k,0.) for k in EXPRESSION],np.float32)
+
+
+def expressive(view):
+    """0 for a neutral mouth, 1 for a clear smile or open mouth (lips cannot be projected)."""
+    e = view.get("expression")
+    if e is None or len(e)<3:
+        return 0.
+    jaw,smile = float(e[0]),float(e[1:3].mean())
+    return float(np.clip(max((smile-.22)/.28,(jaw-.2)/.15),0,1))
+
+
+def squint(view):
+    e = view.get("expression")
+    if e is None or len(e)<5:
+        return 0.
+    return float(np.clip((e[3:5].mean()-.5)/.35,0,1))
 
 
 def categories(rgb):
@@ -59,7 +83,7 @@ def descriptor(rgb,mask,land):
 
 
 def analyze(path,restore=False):
-    cache = DATA/"photo-cache"/(sha(path)+f"-v5-{int(restore)}.npz")
+    cache = DATA/"photo-cache"/(sha(path)+f"-v6-{int(restore)}.npz")
     if cache.exists():
         with np.load(cache,allow_pickle=False) as data:
             return dict(data)
@@ -80,7 +104,7 @@ def analyze(path,restore=False):
             denoised = cv2.bilateralFilter(rgb,5,16,5)
             up = cv2.resize(denoised,None,fx=1.5,fy=1.5,interpolation=cv2.INTER_CUBIC)
             rgb = cv2.addWeighted(up,1.30,cv2.GaussianBlur(up,(0,0),.9),-.30,0)
-    pts,rotation = landmarks(rgb)
+    pts,rotation,expression = landmarks(rgb,True)
     width = np.ptp(pts[:468,0])
     if width < 48:
         raise ValueError(f"{Path(path).name}: face is too small ({width:.0f} pixels).")
@@ -115,7 +139,9 @@ def analyze(path,restore=False):
     gain = np.clip((np.median(lum[skin])+1)/(smooth+1),.82,1.22)**.4
     rgb = np.uint8(np.clip(rgb*np.where(skin,gain,1)[:,:,None],0,255))
     result = dict(rgb=rgb,points=pts,rotation=rotation,mask=mask,hair=hair,style=style,clip=clip,
-                  quality=np.array(min(width/250,1)*max(.12,abs(rotation[2,2]))))
+                  expression=expression,
+                  # Sharper portraits dominate: blurry crops otherwise average into a ghosted face.
+                  quality=np.array(min(width/250,1)**1.5*max(.12,abs(rotation[2,2]))**2))
     cache.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=cache.parent,delete=False) as stream:
         np.savez_compressed(stream,**result)

@@ -2,7 +2,7 @@ import numpy as np
 from scipy.interpolate import RBFInterpolator
 from scipy.spatial import cKDTree
 from .surface import render
-from .vision import landmarks
+from .vision import landmarks, expressive, squint
 
 
 def anchors(parts):
@@ -43,14 +43,24 @@ class Registration:
         stable = [33,263,133,362,168,6,197,234,454,127,356,10,152]
         face_width = np.ptp(self.xyz[:,0])
         px_scale = face_width/np.ptp(image_points[:,0])
-        deltas,weights = [],[]
+        # A smile or squint moves the mouth, cheeks and lower lids. Those offsets are an
+        # expression, not the player's shape, so such views do not reshape that region.
+        mouth = np.linalg.norm(self.xyz-self.xyz[[13,14]].mean(0),axis=1)
+        mouth = np.clip(1-(mouth-.028)/.022,0,1)
+        eyes = np.minimum(np.linalg.norm(self.xyz-self.xyz[[33,133]].mean(0),axis=1),
+                          np.linalg.norm(self.xyz-self.xyz[[263,362]].mean(0),axis=1))
+        eyes = np.clip(1-(eyes-.016)/.012,0,1)
+        total = np.zeros_like(self.xyz)
+        weights = 0.
         for v in views:
             observed = v["points"][:468]
             rot,shift = similarity(observed[stable],image_points[stable])
             delta = (observed@rot+shift-image_points)*px_scale*[1,-1,-.65]
-            deltas.append(delta)
-            weights.append(float(v["quality"]))
-        delta = np.average(deltas,axis=0,weights=weights)
+            q = float(v["quality"])
+            trust = (1-expressive(v)*mouth)*(1-.7*squint(v)*eyes)
+            total += q*trust[:,None]*delta
+            weights += q
+        delta = total/max(weights,1e-9)
         # Keep rigged eyelids, lip seal, and the neck socket close to their native pivots.
         delta = np.clip(delta,-.012,.012)
         self.protected = self.xyz[[33,133,263,362,13,14,61,291]]

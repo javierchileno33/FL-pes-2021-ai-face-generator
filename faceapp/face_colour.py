@@ -29,13 +29,14 @@ class FaceColour:
         return asdict(self)
 
 
-def blend_skin(native, photo, alpha, edge, donor, desired, settings):
+def blend_skin(native, photo, alpha, edge, donor, desired, settings, auto=True):
     """Composite RGB only. The caller owns the native material/alpha channel."""
     match = settings.match/100
     target = donor
     if settings.target is not None:
         target = np.frombuffer(bytes.fromhex(settings.target[1:]),dtype=np.uint8).astype(np.float32)
-    automatic = .78*np.clip(desired-donor,-38,38)
+    # Without harmonisation (older previews) shift native skin near the cheek tone toward the photo.
+    automatic = .78*np.clip(desired-donor,-38,38) if auto else np.zeros(3)
     # At full match, the surrounding native skin is the fixed colour reference.
     tint = (1-match)*automatic
     distance = np.linalg.norm((native.astype(np.float32)-donor)/[100,80,75],axis=-1)
@@ -79,11 +80,12 @@ class PreviewLayers:
         skin = self.surface>=0
         np.savez_compressed(path,background=self.native,skin=skin,native=self.native[skin],
                             photo=self.photo[skin],alpha=self.alpha[skin],edge=self.edge[skin],
-                            donor=self.donor[skin],desired=self.desired[skin])
+                            donor=self.donor[skin],desired=self.desired[skin],harmonised=True)
 
 
 def preview_image(layers,settings):
     result = layers["background"].copy()
     result[layers["skin"]] = blend_skin(layers["native"],layers["photo"],layers["alpha"],
-                                        layers["edge"],layers["donor"],layers["desired"],settings)
+                                        layers["edge"],layers["donor"],layers["desired"],settings,
+                                        auto="harmonised" not in layers)
     return result

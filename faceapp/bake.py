@@ -5,6 +5,9 @@ from PIL import Image
 from .surface import fragments
 from .texture import read_texture, write_texture
 from .face_colour import FaceColour, blend_skin
+from .vision import expressive, squint
+
+OUTER_LIPS = [61,185,40,39,37,0,267,269,270,409,291,375,321,405,314,17,84,181,91,146]
 
 
 def prepare_view(parts,reg,view):
@@ -20,10 +23,46 @@ def prepare_view(parts,reg,view):
         for tri,y,x,weights in fragments((xy-origin)*scale,part.tri,256,256):
             zmap[y,x] = np.maximum(zmap[y,x],weights@z[tri])
     mask = np.uint8(view["mask"]==3)*255
-    for contour in ([33,160,158,133,153,144],[362,385,387,263,373,380],[78,81,13,311,308,402,14,178]):
-        cv2.fillPoly(mask,[np.int32(points[contour,:2])],0)
+    def cut(contour,grow):
+        ring = points[contour,:2]
+        centre = ring.mean(0)
+        cv2.fillPoly(mask,[np.int32(centre+(ring-centre)*grow)],0)
+    tight = 1+.45*squint(view)
+    cut([33,160,158,133,153,144],tight)
+    cut([362,385,387,263,373,380],tight)
+    cut([78,81,13,311,308,402,14,178],1)
+    if expressive(view)>.5:
+        # Smiling lips and teeth stretched over closed native lips read as a twisted mouth.
+        cut(OUTER_LIPS,1.18)
     edge = cv2.distanceTransform(mask,cv2.DIST_L2,3)/max(2,np.ptp(points[:468,0])*.045)
     return projections,axis,zmap,origin,scale,edge
+
+
+def harmonise(native,photo,alpha,cover,work=256):
+    """Log colour gain that carries the photographed skin tone onto the whole native skin.
+
+    Inside the projected face it follows the photo's low frequencies; beyond it the gain
+    spreads smoothly, so forehead, scalp, ears and neck take the same tone with no seam."""
+    h,w = alpha.shape
+    small = (work,max(1,round(work*h/w)))
+    def down(a):
+        return cv2.resize(np.ascontiguousarray(a,np.float32),small,interpolation=cv2.INTER_AREA)
+    strong = down((alpha>.6)&cover)
+    ratio = np.log(down(photo)+8)-np.log(down(native.astype(np.float32))+8)
+    ratio = np.where(strong[...,None]>.99,ratio,0).clip(-.6,.6)
+    m = (strong>.99).astype(np.float32)
+    if m.sum()<20:
+        return np.zeros((h,w,3),np.float32)
+    overall = np.median(ratio[m>0],axis=0)
+    def spread(sigma):
+        num = cv2.GaussianBlur(ratio*m[...,None],(0,0),sigma)
+        den = cv2.GaussianBlur(m,(0,0),sigma)[...,None]
+        return num,den
+    near,near_w = spread(work*.025)
+    far,far_w = spread(work*.15)
+    far = (far+.02*overall)/(far_w+.02)
+    field = (near+.04*far)/(near_w+.04)
+    return cv2.resize(field.astype(np.float32),(w,h),interpolation=cv2.INTER_LINEAR)
 
 
 def bake(parts,reg,views,resolution,log,check=lambda:None,*,colour=FaceColour(),preview=None):
@@ -62,18 +101,23 @@ def bake(parts,reg,views,resolution,log,check=lambda:None,*,colour=FaceColour(),
             desired.extend(v["rgb"][coords[:,1],coords[:,0]])
         desired = np.median(desired,axis=0)
         # Process in horizontal strips to keep the 4096 mode bounded on 8 GB cards.
+        photo_all = np.zeros((size[1],size[0],3),np.float32)
+        weight_all = np.zeros((size[1],size[0]),np.float32)
+        soft_all = np.zeros_like(weight_all)
+        cover = np.zeros(weight_all.shape,bool)
         for low in range(0,size[1],256):
             check()
             rows = min(256,size[1]-low)
-            sums = np.zeros((rows,size[0],3),np.float32)
-            weights = np.zeros((rows,size[0]),np.float32)
-            soft_edge = np.zeros_like(weights)
-            strip = template[low:low+rows,:,:3]
+            sums = photo_all[low:low+rows]
+            weights = weight_all[low:low+rows]
+            soft_edge = soft_all[low:low+rows]
+            covered = cover[low:low+rows]
             for i,part in enumerate(skins):
                 if part.tex!=texture:
                     continue
                 uv = part.uv*np.array(size)-[.5,low+.5]
                 for tri,y,x,bary in fragments(uv,part.tri,size[0],rows):
+                    covered[y,x] = True
                     for v,(proj,axis,depth,origin,scale,edge) in zip(views,prepared):
                         xy,z = proj[i]
                         photo = bary@xy[tri]
@@ -101,21 +145,30 @@ def bake(parts,reg,views,resolution,log,check=lambda:None,*,colour=FaceColour(),
                         yy,xx = y[valid][keep],x[valid][keep]
                         sums[yy,xx] += rgb[keep]*factor[keep,None]
                         weights[yy,xx] += factor[keep]
-                        if preview is not None or colour.softness:
-                            # Widen the transition in photo/mesh space, independent of UV seams
-                            # and of how many photographs cover a texel.
-                            fade = np.minimum.reduce((boundary/3, facing,
-                                (reg.fitted[10,1]+.007-height)/.065,
-                                (height-reg.fitted[152,1]+.017)/.070)).clip(0,1)[keep]
-                            soft_edge[yy,xx] = np.maximum(soft_edge[yy,xx],fade*fade*(3-2*fade))
-            valid = weights>.015
-            changed += int(valid.sum())
-            sums[valid] /= weights[valid,None]
-            alpha = np.where(valid,.94*np.clip(weights/.25,0,1),0)
+                        # Widen the transition in photo/mesh space, independent of UV seams
+                        # and of how many photographs cover a texel.
+                        fade = np.minimum.reduce((boundary/3, facing,
+                            (reg.fitted[10,1]+.007-height)/.065,
+                            (height-reg.fitted[152,1]+.017)/.070)).clip(0,1)[keep]
+                        soft_edge[yy,xx] = np.maximum(soft_edge[yy,xx],fade*fade*(3-2*fade))
+        valid = weight_all>.015
+        changed += int(valid.sum())
+        photo_all[valid] /= weight_all[valid,None]
+        # Feather every transition a little even at zero softness, so the photo fades
+        # into the native forehead, ears and neck instead of ending as a visible mask.
+        alpha_all = np.where(valid,.94*np.clip(weight_all/.25,0,1)*(.35+.65*soft_all),0)
+        gain = harmonise(template[:,:,:3],photo_all,alpha_all,cover)*(1-colour.match/100)
+        for low in range(0,size[1],256):
+            check()
+            rows = slice(low,min(low+256,size[1]))
+            strip = template[rows,:,:3]
+            here = cover[rows]
+            strip[here] = np.uint8(np.clip((strip[here]+8.)*np.exp(gain[rows][here])-8,0,255))
+            args = (strip,photo_all[rows],alpha_all[rows],soft_all[rows],donor,desired)
             if preview is None:
-                strip[:] = blend_skin(strip,sums,alpha,soft_edge,donor,desired,colour)
+                strip[:] = blend_skin(*args,colour,auto=False)
             else:
-                preview.add_strip(texture,size,low,strip,sums,alpha,soft_edge,donor,desired)
+                preview.add_strip(texture,size,low,*args)
         if preview is None:
             write_texture(texture,Image.fromarray(template))
     if changed<resolution*resolution*.009:

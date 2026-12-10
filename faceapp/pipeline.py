@@ -21,7 +21,7 @@ from .registration import Registration
 from .sider import install
 from .surface import render, surfaces
 from .texture import read_texture, write_texture
-from .vision import analyze
+from .vision import analyze, expressive
 
 
 def check_fit(before,after):
@@ -73,8 +73,13 @@ def tint(parts, color, hair_rel):
         if np.count_nonzero(visible)<16:
             continue
         src = np.median(rgb[visible],axis=0)
-        factor = np.clip((np.array(color)+12)/(src+12),.45,2)
-        img[:,:,:3] = np.uint8(np.clip(rgb*(.35+.65*factor),0,255))
+        target = np.maximum(np.array(color,float),[14,12,11])
+        # Scale the strands directly so dark targets (black hair) really become dark,
+        # then add the remaining offset for blonde targets on a dark template.
+        factor = np.clip((target+6)/(src+6),.04,3)
+        out = rgb*factor
+        out += np.clip(target-src*factor,0,None)*(rgb/np.maximum(src,1)).clip(0,1.5)
+        img[:,:,:3] = np.uint8(np.clip(out,0,255))
         write_texture(texture,Image.fromarray(img))
 
 
@@ -106,12 +111,24 @@ def generate(req,log=print,progress=lambda n:None,check=lambda:None,*,preview_pa
         check()
         try:
             view = analyze(path,req.get("restore_photo",False))
+            view["name"] = path.name
             log(f"{path.name}: {np.ptp(view['points'][:468,0]):.0f} face pixels, view weight {view['quality']:.2f}")
             views.append(view)
         except ValueError as e:
             log(f"Skipped {path.name}: {e}")
     if not views or max(abs(v["rotation"][2,2]) for v in views)<.55:
         raise ValueError("Add a clear frontal or near-frontal view of the same person")
+    widths = [np.ptp(v["points"][:468,0]) for v in views]
+    sharpest = max(w for w,v in zip(widths,views) if abs(v["rotation"][2,2])>=.55)
+    for width,v in zip(widths,views):
+        if width<.55*sharpest:
+            # A face at half the resolution only blurs and ghosts the sharp frontal view.
+            v["quality"] = np.array(float(v["quality"])*.25)
+        if expressive(v)>.5:
+            log(f"{v['name']}: smiling or open mouth, lips kept from the native head")
+    top = max(float(v["quality"]) for v in views)
+    for v in views:
+        v["quality"] = np.array(float(v["quality"])/top)
     stage(22,"Matching local hairstyles")
     rows = items()
     if not rows:
@@ -156,7 +173,7 @@ def generate(req,log=print,progress=lambda n:None,check=lambda:None,*,preview_pa
             check()
             layers.save(preview_path)
         return dict(preview_file=str(preview_path),hairstyle=chosen["key"])
-    key = hashlib.sha256(json.dumps(["v10",pid,chosen["key"],req.get("restore_photo",False),[runtime.sha(p) for p in paths],
+    key = hashlib.sha256(json.dumps(["v11",pid,chosen["key"],req.get("restore_photo",False),[runtime.sha(p) for p in paths],
                                      resolution,options],sort_keys=True).encode()).hexdigest()
     job = runtime.DATA/"jobs"/key
     export = Path(req["export"]).resolve()
