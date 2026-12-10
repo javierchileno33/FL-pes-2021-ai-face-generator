@@ -116,7 +116,7 @@ def hair_folder(source, old_hair, meta):
     return parent/name, False
 
 
-def swap_package(source, donor, dest, meta):
+def swap_package(source, donor, dest, meta, options=None):
     pid = source.name
     validate(source,pid)
     original = (source/MAIN).read_bytes()
@@ -130,6 +130,11 @@ def swap_package(source, donor, dest, meta):
     hair = Model(donor_pack.entries[HAIR])
     donor_face = Model(donor_pack.entries["face_high.fmdl"])
     positions = fit_hair(donor_face,face,hair)
+    if options and (options["scale"]!=1 or options["height"]):
+        for i,mesh in enumerate(hair.meshes):
+            if "hair" in mesh.materialInstance.shader.lower() and "shell" not in mesh.materialInstance.name.lower():
+                centre = positions[i].mean(0)
+                positions[i] = (positions[i]-centre)*options["scale"]+centre+[0,options["height"],0]
     folder,reuse = hair_folder(source,old_hair,meta)
     def skip_previous(parent,names):
         return [folder.name] if reuse and Path(parent)==folder.parent else []
@@ -163,6 +168,12 @@ def swap_package(source, donor, dest, meta):
             path.parent.mkdir(parents=True,exist_ok=True)
             shutil.copy2(replacements.get(old[3],donor/old[3]),path)
             copied.add(path)
+            if options and (options["colour"] or options["brightness"] or options["grey"]) and old[3] not in replacements:
+                from PIL import Image
+                from .haircolour import recolour
+                from .texture import read_texture, write_texture
+                write_texture(path,Image.fromarray(recolour(read_texture(path),options["colour"],
+                                                            options["brightness"],options["grey"])))
     pack.entries[HAIR] = fitted
     output = pack.write(False)
     (dest/MAIN).write_bytes(wesys.compress(output) if wesys.isCompressed(original) else output)
@@ -215,7 +226,10 @@ def change_hair(req,log,progress,check):
     stage(25,f"Fitting {hair_label(chosen)} to player {pid}")
     with tempfile.TemporaryDirectory(dir=export) as tmp:
         bundle = Path(tmp)/"result"
-        info = swap_package(source,location(chosen),bundle/REAL/pid,meta)
+        from .haircolour import clean
+        options = clean(req.get("hair_options"))
+        info = swap_package(source,location(chosen),bundle/REAL/pid,meta,options)
+        info["hair_options"] = options
         stage(80,"Original face verified. Rendering the new hairstyle.")
         for key in ("name","template","views","resolution","face_colour"):
             if key in meta:

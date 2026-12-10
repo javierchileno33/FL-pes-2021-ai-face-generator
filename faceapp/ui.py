@@ -193,7 +193,7 @@ class HairDialog(W.QDialog):
         from .library import items, LIB, hair_label
         self.face_export = face_export
         self.setWindowTitle("Change hair only" if face_export else "Hairstyle library")
-        self.resize(700,520)
+        self.resize(720,700 if face_export else 520)
         root = W.QVBoxLayout(self)
         root.addWidget(label(self.windowTitle(),"title"))
         if face_export:
@@ -224,6 +224,10 @@ class HairDialog(W.QDialog):
         self.list.setIconSize(C.QSize(114,114))
         self.list.setGridSize(C.QSize(150,156))
         root.addWidget(self.list)
+        self.colour = None
+        self.more = False
+        if face_export:
+            self.build_options(root)
         self.count = label("","muted")
         icons = {}
         def refresh():
@@ -268,6 +272,7 @@ class HairDialog(W.QDialog):
             row.addWidget(self.install)
         else:
             row.addWidget(button("Automatic matching",self.automatic))
+        row.addWidget(button("Import more hairstyles…",self.import_more))
         row.addStretch()
         row.addWidget(button("Cancel",self.reject))
         submit = button("Save new export" if face_export else "Use selected hair",self.choose,True)
@@ -276,6 +281,60 @@ class HairDialog(W.QDialog):
         self.list.currentItemChanged.connect(lambda item,_: submit.setEnabled(item is not None))
         root.addLayout(row)
         self.list.itemDoubleClicked.connect(self.choose)
+
+    def build_options(self,root):
+        from .haircolour import PRESETS
+        box = W.QGroupBox("Hair colour and fit")
+        grid = W.QGridLayout(box)
+        self.preset = W.QComboBox()
+        self.preset.addItem("Keep the hairstyle's colour",None)
+        for name,value in PRESETS:
+            self.preset.addItem(name,value)
+        self.preset.addItem("Custom colour…","custom")
+        self.swatch = W.QLabel()
+        self.swatch.setFixedSize(26,26)
+        self.preset.currentIndexChanged.connect(self.preset_changed)
+        grid.addWidget(label("Colour"),0,0)
+        grid.addWidget(self.preset,0,1)
+        grid.addWidget(self.swatch,0,2)
+        def slider(row,title,lo,hi,start,tip):
+            s = W.QSlider(C.Qt.Orientation.Horizontal)
+            s.setRange(lo,hi)
+            s.setValue(start)
+            s.setToolTip(tip)
+            value = label(str(start),"muted")
+            s.valueChanged.connect(lambda v:value.setText(str(v)))
+            grid.addWidget(label(title),row,0)
+            grid.addWidget(s,row,1)
+            grid.addWidget(value,row,2)
+            return s
+        self.brightness = slider(1,"Brightness",-50,50,0,"Lighter or darker strands")
+        self.grey = slider(2,"Grey / silver",0,100,0,"Mix in grey hair")
+        self.scale = slider(3,"Size %",92,108,100,"Make the hair slightly smaller or larger")
+        self.height = slider(4,"Height (mm)",-8,8,0,"Move the hair up or down")
+        self.preset_changed()
+        root.addWidget(box)
+
+    def preset_changed(self,*_):
+        value = self.preset.currentData()
+        if value=="custom":
+            picked = W.QColorDialog.getColor(parent=self)
+            if picked.isValid():
+                self.colour = picked.name()
+            else:
+                self.preset.setCurrentIndex(0)
+                return
+        else:
+            self.colour = value
+        self.swatch.setStyleSheet(f"background:{self.colour or 'transparent'};border:1px solid #556;")
+
+    def options(self):
+        return dict(colour=self.colour,brightness=self.brightness.value(),grey=self.grey.value(),
+                    scale=self.scale.value()/100,height=self.height.value()/1000)
+
+    def import_more(self):
+        self.more = True
+        self.reject()
 
     def set_export(self,folder):
         from .hair_swap import saved_face
@@ -659,6 +718,8 @@ class Window(W.QMainWindow):
                 self.hair_button.setText(hair_label(chosen)+" · Change…")
             else:
                 self.hair_button.setText("Automatic matching · Change…")
+        elif dlg.more:
+            self.import_more_hair()
 
     def pick_color(self):
         color = W.QColorDialog.getColor(parent=self)
@@ -684,7 +745,16 @@ class Window(W.QMainWindow):
             return
         if dlg.exec()==W.QDialog.DialogCode.Accepted:
             self.launch(dict(action="change_hair",source=str(dlg.face_export),hair=dlg.key,
+                             hair_options=dlg.options(),
                              export=self.config["export"],install=dlg.install.isChecked(),sider=sider))
+        elif dlg.more:
+            self.import_more_hair()
+
+    def import_more_hair(self):
+        keys = ("game","sider","source","export")
+        self.pending_config = {k:self.config.get(k,"") for k in keys}|{"limit":100}
+        self.status.setText("Importing up to 100 more hairstyles per archive…")
+        self.launch(self.pending_config|{"action":"setup"})
 
     def photo_settings(self):
         return dict(photos=self.paths,hair=self.hair,resolution=int(self.res.currentText()),

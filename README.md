@@ -53,6 +53,8 @@ Toggle **Show original blend** to compare. Click **Apply**, then **Generate Face
 
 ### Change the hair on a generated face
 
+**Hair colour and fit (0.1.4).** The *Change hair only* window now has a **Hair colour and fit** panel: 16 colour presets (blacks, browns, blonds, ginger, red, grey, white, blue), a custom colour, Brightness, Grey/silver mix, Size and Height. The strands keep their light and dark structure, so the result does not look flat. **Import more hairstyles…** adds up to 100 new heads per game archive to the library.
+
 Click **Change hair only…**. The app uses the face from your latest result in the current session. After restarting, choose the saved export folder that contains `validation.json`. **Choose another export…** lets you switch players. Select a hairstyle and click **Save new export**. Check **Install in Sider** to install that version as well.
 
 The app takes the player ID from the saved export and fits the new hair to its face mesh. It verifies the original face geometry and textures before saving a separate export. You can repeat the swap without the source photographs. Hairlines painted into the original skin texture remain visible.

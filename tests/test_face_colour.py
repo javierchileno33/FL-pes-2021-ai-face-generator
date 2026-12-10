@@ -166,3 +166,26 @@ class Likeness(unittest.TestCase):
         part = type("P", (), dict(hair=True, tex="hair"))()
         pipeline.tint([part], [0, 0, 0], {"hair"})
         self.assertLess(stored["img"][0, 0, :3].max(), 25)
+
+
+class HairColour(unittest.TestCase):
+    def test_recolour_keeps_strand_structure(self):
+        from faceapp.haircolour import recolour, clean
+        img = np.zeros((16, 16, 4), np.uint8)
+        img[:, :, :3] = 120
+        img[::2, :, :3] = 200
+        img[:, :, 3] = 255
+        black = recolour(img, "#0f0d0c")
+        self.assertLess(black[1, 1, :3].max(), 30)
+        self.assertGreater(black[0, 0, 0], black[1, 1, 0])
+        blond = recolour(img, "#c8a45c")
+        self.assertGreater(blond[0, 0, 0], 150)
+        silver = recolour(img, "#0f0d0c", grey=100)
+        self.assertGreater(silver[1, 1, 0], black[1, 1, 0] + 50)
+        same = recolour(img, None, brightness=0)
+        self.assertLess(abs(int(same[1, 1, 0]) - 120), 40)
+        self.assertIsNone(clean({"colour": None, "brightness": 0, "grey": 0, "scale": 1, "height": 0}))
+        with self.assertRaises(ValueError):
+            clean({"colour": "bad"})
+        with self.assertRaises(ValueError):
+            clean({"colour": None, "scale": 1.5})
