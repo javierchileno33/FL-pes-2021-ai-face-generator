@@ -107,3 +107,8 @@ Set `PES_FACE_FIXTURES` to a directory containing two complete numeric PES face 
 
 [Research and technology selections](RESEARCH.md) · [Validation and in-game checklist](VALIDATION.md) · [Troubleshooting](TROUBLESHOOTING.md) · [Third-party notices](THIRD_PARTY.md)
 
+
+
+### Faster setup (0.1.5)
+
+Setup used to read every head completely, even when its hairstyle was already in the library (hundreds of "Reading native template" lines). It now reads only the hair files first and skips repeated hairstyles, remembers which heads it already checked, and renders all new thumbnails in a single Blender session instead of one Blender start per hairstyle.

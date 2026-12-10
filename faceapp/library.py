@@ -17,7 +17,7 @@ from .package import model_at
 from .surface import surfaces
 from .registration import anchors
 from .vision import descriptor
-from .blender import thumbnail
+from .blender import prepare as prepare_thumbnail, render_pending
 from .styles import classify
 
 LIB = DATA/"library"
@@ -32,6 +32,7 @@ def database():
     db.execute("""CREATE TABLE IF NOT EXISTS templates (
       key TEXT PRIMARY KEY, player TEXT, source TEXT, hair_id TEXT, style TEXT, length TEXT,
       color TEXT, volume REAL, hairline REAL, texture REAL, compatible TEXT, descriptor BLOB)""")
+    db.execute("CREATE TABLE IF NOT EXISTS seen (source TEXT, player TEXT, PRIMARY KEY (source, player))")
     if "clip" not in {r[1] for r in db.execute("PRAGMA table_info(templates)")}:
         db.execute("ALTER TABLE templates ADD COLUMN clip BLOB")
     try:
@@ -85,6 +86,26 @@ def template_key(source, variant=None):
     return fingerprint.hexdigest()[:24]
 
 
+def hair_fingerprint(source):
+    """Hash of the hair model and hair textures, so identical hairstyles are recognised early."""
+    from .native import archive
+    pack = archive((source/"#Win/face.fpk").read_bytes(),".fpk")
+    digest = hashlib.sha256()
+    if "hair_high.fmdl" in pack.entries:
+        hair_model = model_at(source,"hair_high.fmdl")
+        digest.update(hair_model.edited("1"))
+        for _,_,_,rel in sorted(hair_model.local_textures(),key=lambda x:str(x[-1])):
+            if "hair" in rel.name:
+                digest.update(sha(source/rel).encode())
+    return digest
+
+
+def known_hairstyle(digest):
+    with database() as db:
+        return db.execute("SELECT 1 FROM templates WHERE hair_id=? AND clip IS NOT NULL",
+                          (digest.hexdigest(),)).fetchone() is not None
+
+
 def import_one(source,log,origin=None,edit_reference=None):
     source = Path(source)
     variant = str(origin).partition("::")[2] if edit_reference else None
@@ -92,6 +113,14 @@ def import_one(source,log,origin=None,edit_reference=None):
     with database() as db:
         if db.execute("SELECT 1 FROM templates WHERE key=? AND clip IS NOT NULL",(key,)).fetchone():
             return False
+        # Distinct heads may share an identical hairstyle; group them in the browser.
+        hairhash = hair_fingerprint(source)
+        if not edit_reference and db.execute("SELECT 1 FROM templates WHERE hair_id=? AND clip IS NOT NULL",
+                                             (hairhash.hexdigest(),)).fetchone():
+            # The same hairstyle is already in the library: nothing new, so skip the costly work.
+            db.execute("INSERT OR IGNORE INTO seen VALUES (?,?)",(str(origin or source),source.name))
+            return False
+        log("Reading native template "+source.name)
         validate(source)
         parts = surfaces(source)
         if edit_reference:
@@ -119,17 +148,6 @@ def import_one(source,log,origin=None,edit_reference=None):
                 variant.split("_")[0], length)
         line = float((np.median(yy)-lo[1])/span[1]) if len(yy) else 0.
         color = "#"+"".join(f"{int(c*255):02x}" for c in feature[-3:])
-        # Distinct heads may share an identical hairstyle; group them in the browser.
-        hair_path = source/"#Win/face.fpk"
-        from .native import archive
-        a = archive(hair_path.read_bytes(),".fpk")
-        hairhash = hashlib.sha256()
-        if "hair_high.fmdl" in a.entries:
-            hair_model = model_at(source,"hair_high.fmdl")
-            hairhash.update(hair_model.edited("1"))
-            for _,_,_,rel in sorted(hair_model.local_textures(),key=lambda x:str(x[-1])):
-                if "hair" in rel.name:
-                    hairhash.update(sha(source/rel).encode())
         with tempfile.TemporaryDirectory(dir=LIB) as tmp:
             stage = Path(tmp)/"record"
             stage.mkdir()
@@ -140,7 +158,7 @@ def import_one(source,log,origin=None,edit_reference=None):
             else:
                 shutil.copytree(source,stage/source.name)
             np.savez_compressed(stage/"anchors.npz",points=image_pts,xyz=xyz)
-            thumbnail(parts,stage/"thumbnail.png",log)
+            prepare_thumbnail(parts,stage)
             Image.fromarray(portrait).save(stage/"front.png")
             dest = LIB/key
             publish_record(stage,dest)
@@ -151,6 +169,12 @@ def import_one(source,log,origin=None,edit_reference=None):
 
 
 def scan(source,log=print,limit=None):
+    imported = scan_sources(source,log,limit)
+    render_pending(LIB,log)
+    return imported
+
+
+def scan_sources(source,log=print,limit=None):
     source = Path(source)
     if not source.exists():
         raise ValueError("Selected template source does not exist")
@@ -160,10 +184,10 @@ def scan(source,log=print,limit=None):
     imported = 0
     def add(path,origin=None):
         nonlocal imported
-        log("Reading native template "+path.name)
         try:
             if import_one(path,log,origin):
                 imported += 1
+                log(f"Imported hairstyle {imported}: {path.name}")
         except InterruptedError:
             raise
         except Exception as e:
@@ -178,6 +202,8 @@ def scan(source,log=print,limit=None):
                 if match:
                     groups.setdefault(match[1],[]).append((match[2],e))
             existing = {r["player"] for r in items() if r["source"]==str(source) and r["clip"]}
+            with database() as db:
+                existing |= {r[0] for r in db.execute("SELECT player FROM seen WHERE source=?",(str(source),))}
             ready = [p for p,entries in groups.items() if p not in existing and
                      any(n.lower()=="#win/face.fpk" for n,_ in entries) and
                      any(n.lower().endswith(".ftex") for n,_ in entries)]
@@ -189,15 +215,33 @@ def scan(source,log=print,limit=None):
             if plain and not any(r["length"]=="Bald" for r in items()):
                 ordered.remove(plain)
                 ordered.insert(0,plain)
-            for pid in ordered:
+            for number,pid in enumerate(ordered,1):
                 if limit and imported>=limit:
                     break
+                if number%100==0:
+                    log(f"Checked {number} of {len(ordered)} heads · {imported} new hairstyles so far")
                 with tempfile.TemporaryDirectory(dir=LIB) as tmp:
                     root = Path(tmp)/pid
-                    for name,entry in groups[pid]:
+                    def put(name,entry):
                         p = root/safe_rel(name)
                         p.parent.mkdir(parents=True,exist_ok=True)
                         p.write_bytes(reader.readFile(entry))
+                    # Read only the hair files first: a hairstyle already in the library is skipped
+                    # without extracting the rest of the head (most real faces repeat hairstyles).
+                    early = [(n,e) for n,e in groups[pid] if n.lower()=="#win/face.fpk" or "hair" in n.lower()]
+                    for name,entry in early:
+                        put(name,entry)
+                    try:
+                        duplicate = known_hairstyle(hair_fingerprint(root))
+                    except Exception:
+                        duplicate = False
+                    if duplicate:
+                        with database() as db:
+                            db.execute("INSERT OR IGNORE INTO seen VALUES (?,?)",(str(source),pid))
+                        continue
+                    for name,entry in groups[pid]:
+                        if (name,entry) not in early:
+                            put(name,entry)
                     add(root,source)
         finally:
             reader.close()
