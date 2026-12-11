@@ -940,7 +940,6 @@ def main():
     fmt.setVersion(2,1)
     fmt.setProfile(G.QSurfaceFormat.OpenGLContextProfile.CompatibilityProfile)
     fmt.setDepthBufferSize(24)
-    fmt.setSamples(8)
     G.QSurfaceFormat.setDefaultFormat(fmt)
     app = W.QApplication(sys.argv)
     app.setStyle("Fusion")
