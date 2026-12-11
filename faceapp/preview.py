@@ -1,5 +1,5 @@
 import numpy as np
-from PySide6 import QtCore as C, QtWidgets as W
+from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from OpenGL import GL as gl
 
@@ -14,6 +14,10 @@ class OrbitView(QOpenGLWidget):
         self.anchor = None
         self.centre = np.zeros(3)
         self.span = .28
+        # Hair cards are alpha-tested: multisampling with alpha-to-coverage removes the pixelated edges.
+        fmt = G.QSurfaceFormat(self.format())
+        fmt.setSamples(8)
+        self.setFormat(fmt)
         self.setMinimumSize(260,300)
         self.setToolTip("Drag to rotate (left or right button). Scroll to zoom. Arrow keys rotate. Double-click to reset.")
         self.setFocusPolicy(C.Qt.FocusPolicy.StrongFocus)
@@ -81,12 +85,17 @@ class OrbitView(QOpenGLWidget):
                 pixels = self.images[p.tex]
                 gl.glTexImage2D(gl.GL_TEXTURE_2D,0,gl.GL_RGBA,pixels.shape[1],pixels.shape[0],0,
                                 gl.GL_RGBA,gl.GL_UNSIGNED_BYTE,pixels)
-                for setting in (gl.GL_TEXTURE_MIN_FILTER,gl.GL_TEXTURE_MAG_FILTER):
-                    gl.glTexParameteri(gl.GL_TEXTURE_2D,setting,gl.GL_LINEAR)
+                gl.glTexParameteri(gl.GL_TEXTURE_2D,gl.GL_TEXTURE_MAG_FILTER,gl.GL_LINEAR)
+                try:
+                    gl.glGenerateMipmap(gl.GL_TEXTURE_2D)
+                    gl.glTexParameteri(gl.GL_TEXTURE_2D,gl.GL_TEXTURE_MIN_FILTER,gl.GL_LINEAR_MIPMAP_LINEAR)
+                except Exception:
+                    gl.glTexParameteri(gl.GL_TEXTURE_2D,gl.GL_TEXTURE_MIN_FILTER,gl.GL_LINEAR)
             gl.glBindTexture(gl.GL_TEXTURE_2D,self.textures[p.tex])
             if p.hair:
                 gl.glEnable(gl.GL_ALPHA_TEST)
                 gl.glAlphaFunc(gl.GL_GREATER,.35)
+                gl.glEnable(gl.GL_MULTISAMPLE)
             else:
                 gl.glDisable(gl.GL_ALPHA_TEST)
             gl.glVertexPointer(3,gl.GL_FLOAT,0,pos)

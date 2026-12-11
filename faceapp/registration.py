@@ -5,6 +5,11 @@ from .surface import render
 from .vision import landmarks, expressive, squint
 
 
+# Largest shift of a native vertex towards the photographed face (metres). Real jaw and cheek
+# widths differ by 1-2 cm per side between players, so the old 12 mm cap flattened the shape.
+LIMIT = .018
+
+
 def anchors(parts):
     portrait,_,hair = render(parts)
     image_points,_ = landmarks(portrait)
@@ -62,7 +67,10 @@ class Registration:
             weights += q
         delta = total/max(weights,1e-9)
         # Keep rigged eyelids, lip seal, and the neck socket close to their native pivots.
-        delta = np.clip(delta,-.012,.012)
+        delta = np.clip(delta,-LIMIT,LIMIT)
+        self.trouble = None
+        self.trouble_level = 1.
+        self.damped = 0
         self.protected = self.xyz[[33,133,263,362,13,14,61,291]]
         self.origin = self.xyz.mean(0)
         self.scale = face_width
@@ -81,27 +89,43 @@ class Registration:
         gate = np.exp(-(distance/.045)**2)*np.clip((p[:,1]-self.chin+.025)/.028,0,1)
         gate *= np.clip(pivot/.020,.02,1)
         delta = self.rbf((p-self.origin)/self.scale)
-        return p+self.strength*np.clip(delta,-.012,.012)*gate[:,None]
+        if self.trouble is not None:
+            # Only where triangles would fold is the shift reduced, not the whole face.
+            near = self.trouble.query(p)[0]
+            gate = gate*(1-(1-self.trouble_level)*np.exp(-(near/.012)**2))
+        return p+self.strength*np.clip(delta,-LIMIT,LIMIT)*gate[:,None]
 
-    def constrain(self,parts):
-        """Choose a shared deformation strength so adjacent native meshes stay connected."""
-        metrics = []
+    def folded(self,parts):
+        found = []
         for part in parts:
             delta = self.warp(part.pos)-part.pos
             t = part.pos[part.tri]
-            normal = np.cross(t[:,1]-t[:,0],t[:,2]-t[:,0])
-            valid = np.linalg.norm(normal,axis=1)>1e-8
-            metrics.append((t[valid],delta[part.tri][valid],normal[valid]))
+            old = np.cross(t[:,1]-t[:,0],t[:,2]-t[:,0])
+            new = t+delta[part.tri]
+            now = np.cross(new[:,1]-new[:,0],new[:,2]-new[:,0])
+            bad = (np.linalg.norm(old,axis=1)>1e-8)&(np.sum(old*now,axis=1)<.08*np.sum(old*old,axis=1))
+            if bad.any():
+                found.append(t[bad].reshape(-1,3))
+        return np.vstack(found) if found else None
+
+    def constrain(self,parts):
+        """Keep adjacent native meshes connected: damp the fit locally where triangles would fold."""
+        self.strength,self.trouble,self.damped = 1.,None,0
+        self.fitted = self.warp(self.xyz)
+        points = []
+        for level in (.5,.25,.1,0.):
+            bad = self.folded(parts)
+            if bad is None:
+                break
+            points.append(bad)
+            self.trouble = cKDTree(np.vstack(points))
+            self.trouble_level = level
+        if points:
+            self.damped = len(np.vstack(points))
+        # Last resort: scale the whole deformation down.
         for strength in (1.,.75,.5,.35,.2,.1):
-            good = True
-            for t,delta,norm in metrics:
-                new = t+strength*delta
-                normal = np.cross(new[:,1]-new[:,0],new[:,2]-new[:,0])
-                if np.any(np.sum(norm*normal,axis=1)<.08*np.sum(norm*norm,axis=1)):
-                    good = False
-                    break
-            if good:
-                self.strength = strength
+            self.strength = strength
+            if self.folded(parts) is None:
                 self.fitted = self.warp(self.xyz)
                 return strength
         raise ValueError("Registration would fold native triangles. Use a clearer frontal photograph.")

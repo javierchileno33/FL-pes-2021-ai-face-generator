@@ -6,6 +6,7 @@ from .surface import fragments
 from .texture import read_texture, write_texture
 from .face_colour import FaceColour, blend_skin
 from .vision import expressive, squint
+from .beard import stubble, grain
 
 OUTER_LIPS = [61,185,40,39,37,0,267,269,270,409,291,375,321,405,314,17,84,181,91,146]
 
@@ -65,7 +66,7 @@ def harmonise(native,photo,alpha,cover,work=256):
     return cv2.resize(field.astype(np.float32),(w,h),interpolation=cv2.INTER_LINEAR)
 
 
-def bake(parts,reg,views,resolution,log,check=lambda:None,*,colour=FaceColour(),preview=None):
+def bake(parts,reg,views,resolution,log,check=lambda:None,*,colour=FaceColour(),preview=None,beard=.7):
     skins = [p for p in parts if p.skin]
     prepared = [prepare_view(skins,reg,v) for v in views]
     directions = []
@@ -104,6 +105,8 @@ def bake(parts,reg,views,resolution,log,check=lambda:None,*,colour=FaceColour(),
         photo_all = np.zeros((size[1],size[0],3),np.float32)
         weight_all = np.zeros((size[1],size[0]),np.float32)
         soft_all = np.zeros_like(weight_all)
+        beard_sum = np.zeros_like(weight_all)
+        beard_weight = np.zeros_like(weight_all)
         cover = np.zeros(weight_all.shape,bool)
         for low in range(0,size[1],256):
             check()
@@ -111,6 +114,8 @@ def bake(parts,reg,views,resolution,log,check=lambda:None,*,colour=FaceColour(),
             sums = photo_all[low:low+rows]
             weights = weight_all[low:low+rows]
             soft_edge = soft_all[low:low+rows]
+            beard_rows = beard_sum[low:low+rows]
+            beard_rows_w = beard_weight[low:low+rows]
             covered = cover[low:low+rows]
             for i,part in enumerate(skins):
                 if part.tex!=texture:
@@ -136,6 +141,18 @@ def bake(parts,reg,views,resolution,log,check=lambda:None,*,colour=FaceColour(),
                         boundary = edge[py,px]
                         facing = np.clip(angle/.58,0,1)
                         factor = np.minimum(boundary,1)*facing**2*float(v["quality"])*forehead*jaw
+                        # Facial hair density is sampled without the chin fade: beards live there.
+                        density = v.get("beard")
+                        if density is not None and density.any():
+                            sx,sy = np.minimum(px,w-2),np.minimum(py,h-2)
+                            fx,fy = ix-sx,iy-sy
+                            d = (1-fy)*((1-fx)*density[sy,sx]+fx*density[sy,sx+1])+fy*((1-fx)*density[sy+1,sx]+fx*density[sy+1,sx+1])
+                            fb = np.minimum(boundary,1)*facing**2*float(v["quality"])*forehead*(.35+.65*jaw)
+                            use = fb>.015
+                            if use.any():
+                                by,bx = y[valid][use],x[valid][use]
+                                beard_rows[by,bx] += d[use]*fb[use]
+                                beard_rows_w[by,bx] += fb[use]
                         keep = factor>.015
                         if not keep.any():
                             continue
@@ -157,6 +174,19 @@ def bake(parts,reg,views,resolution,log,check=lambda:None,*,colour=FaceColour(),
         # Feather every transition a little even at zero softness, so the photo fades
         # into the native forehead, ears and neck instead of ending as a visible mask.
         alpha_all = np.where(valid,.94*np.clip(weight_all/.25,0,1)*(.35+.65*soft_all),0)
+        beard_density = None
+        if beard>0 and beard_weight.max()>0:
+            beard_density = np.where(beard_weight>.02,beard_sum/np.maximum(beard_weight,1e-6),0)
+            # A texel seen only faintly keeps proportionally less facial hair.
+            beard_density *= np.clip(beard_weight/.12,0,1)
+            beard_density = cv2.GaussianBlur(beard_density.astype(np.float32),(0,0),max(1.,size[0]/700))
+            if beard_density.max()<.04:
+                beard_density = None
+            else:
+                colours = [v["beard_colour"] for v in views if "beard_colour" in v and v.get("beard") is not None and np.any(v["beard"])]
+                beard_colour = np.mean(colours,axis=0) if colours else np.array([40.,32.,28.])
+                dots = grain(size[0],size[1])
+                log(f"Facial hair detected on {int((beard_density>.15).sum()):,} texels")
         gain = harmonise(template[:,:,:3],photo_all,alpha_all,cover)*(1-colour.match/100)
         for low in range(0,size[1],256):
             check()
@@ -164,7 +194,14 @@ def bake(parts,reg,views,resolution,log,check=lambda:None,*,colour=FaceColour(),
             strip = template[rows,:,:3]
             here = cover[rows]
             strip[here] = np.uint8(np.clip((strip[here]+8.)*np.exp(gain[rows][here])-8,0,255))
-            args = (strip,photo_all[rows],alpha_all[rows],soft_all[rows],donor,desired)
+            photo_strip = photo_all[rows]
+            if beard_density is not None:
+                # Same grain on the native skin and on the projected photo, so the facial hair
+                # survives whatever mix of the two the colour controls choose.
+                dens = beard_density[rows]*here
+                strip[:] = stubble(strip,dens,beard_colour,beard,dots[rows])
+                photo_strip = stubble(np.uint8(np.clip(photo_strip,0,255)),dens,beard_colour,beard,dots[rows]).astype(np.float32)
+            args = (strip,photo_strip,alpha_all[rows],soft_all[rows],donor,desired)
             if preview is None:
                 strip[:] = blend_skin(*args,colour,auto=False)
             else:

@@ -561,6 +561,16 @@ class Window(W.QMainWindow):
         self.face_colour_button = button("Adjust face colour…",self.edit_face_colour)
         self.face_colour_button.setEnabled(False)
         fields.addRow("Skin",self.face_colour_button)
+        self.beard = W.QSlider(C.Qt.Orientation.Horizontal)
+        self.beard.setRange(0,100)
+        self.beard.setValue(70)
+        self.beard.setToolTip("Moustache, stubble and beard re-created from the photos. 0 = clean-shaven.")
+        self.beard_label = W.QLabel("70%")
+        beard_row = W.QHBoxLayout()
+        beard_row.addWidget(self.beard,1)
+        beard_row.addWidget(self.beard_label)
+        self.beard.valueChanged.connect(lambda v:self.beard_label.setText(f"{v}%"))
+        fields.addRow("Facial hair",beard_row)
         self.res = W.QComboBox()
         self.res.addItems(["1024","2048","4096"])
         self.res.setCurrentText("2048")
@@ -763,7 +773,7 @@ class Window(W.QMainWindow):
 
     def photo_settings(self):
         return dict(photos=self.paths,hair=self.hair,resolution=int(self.res.currentText()),
-                    restore_photo=self.restore_photo.isChecked(),face_colour=self.face_colour.values(),
+                    restore_photo=self.restore_photo.isChecked(),face_colour=self.face_colour.values(),beard=self.beard.value(),
                     hair_options=dict(height=self.height.value()/1000,scale=self.hairscale.value(),color=self.color))
 
     def edit_face_colour(self):
@@ -930,6 +940,7 @@ def main():
     fmt.setVersion(2,1)
     fmt.setProfile(G.QSurfaceFormat.OpenGLContextProfile.CompatibilityProfile)
     fmt.setDepthBufferSize(24)
+    fmt.setSamples(8)
     G.QSurfaceFormat.setDefaultFormat(fmt)
     app = W.QApplication(sys.argv)
     app.setStyle("Fusion")

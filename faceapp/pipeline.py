@@ -101,6 +101,9 @@ def generate(req,log=print,progress=lambda n:None,check=lambda:None,*,preview_pa
     if resolution not in (1024,2048,4096):
         raise ValueError("Choose 1024, 2048 or 4096 pixels")
     options = req.get("hair_options",{})
+    beard = req.get("beard",70)
+    if type(beard) is not int or not 0<=beard<=100:
+        raise ValueError("Facial hair must be between 0 and 100.")
     def stage(n,message):
         check()
         progress(n)
@@ -159,7 +162,10 @@ def generate(req,log=print,progress=lambda n:None,check=lambda:None,*,preview_pa
         reg = Registration(a["points"],a["xyz"],views)
     template_parts = surfaces(template)
     strength = reg.constrain(template_parts)
-    log(f"Native triangle orientation check passed at {strength:.0%} fitting strength")
+    if reg.damped:
+        log(f"Native triangle orientation check passed: fitted fully, softened only around {reg.damped} folding corners")
+    else:
+        log(f"Native triangle orientation check passed at {strength:.0%} fitting strength")
     if preview_path is not None:
         stage(40,"Preparing the fitted head for colour editing")
         with tempfile.TemporaryDirectory(dir=preview_path.parent) as tmp:
@@ -169,12 +175,12 @@ def generate(req,log=print,progress=lambda n:None,check=lambda:None,*,preview_pa
             apply_hair_colour(parts,options,feature)
             layers = PreviewLayers(parts)
             stage(65,"Projecting the photos for the live colour preview")
-            bake(parts,reg,views,512,log,check,preview=layers)
+            bake(parts,reg,views,512,log,check,preview=layers,beard=beard/100)
             check()
             layers.save(preview_path)
         return dict(preview_file=str(preview_path),hairstyle=chosen["key"])
-    key = hashlib.sha256(json.dumps(["v11",pid,chosen["key"],req.get("restore_photo",False),[runtime.sha(p) for p in paths],
-                                     resolution,options],sort_keys=True).encode()).hexdigest()
+    key = hashlib.sha256(json.dumps(["v12",pid,chosen["key"],req.get("restore_photo",False),[runtime.sha(p) for p in paths],
+                                     resolution,options,beard],sort_keys=True).encode()).hexdigest()
     job = runtime.DATA/"jobs"/key
     export = Path(req["export"]).resolve()
     export.mkdir(parents=True,exist_ok=True)
@@ -199,7 +205,7 @@ def generate(req,log=print,progress=lambda n:None,check=lambda:None,*,preview_pa
                 def report(msg):
                     check()
                     log(msg)
-                pixels = bake(parts,reg,views,resolution,report,check,colour=colour)
+                pixels = bake(parts,reg,views,resolution,report,check,colour=colour,beard=beard/100)
                 log(f"Projected {pixels:,} visible UV texels")
                 apply_hair_colour(parts,options,feature)
                 validate(stage_path,pid)
@@ -215,7 +221,7 @@ def generate(req,log=print,progress=lambda n:None,check=lambda:None,*,preview_pa
             shutil.copytree(baked,target)
             info.update(name=req.get("name",""),template=chosen["player"],
                         hairstyle=chosen["key"],views=len(views),resolution=resolution,
-                        in_game_tested=False,hairstyle_name=hair_label(chosen),face_colour=colour.values(),
+                        in_game_tested=False,hairstyle_name=hair_label(chosen),face_colour=colour.values(),facial_hair=beard,
                         alternatives=[hair_label(r) for _,r in matches[1:4]])
             out = publish_export(bundle,export,pid,info,stage)
     return finish_export(out,pid,info,req,stage,log,progress)

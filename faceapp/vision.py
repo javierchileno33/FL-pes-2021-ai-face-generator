@@ -9,6 +9,7 @@ from PIL import Image, ImageOps
 import mediapipe as mp
 from .runtime import DATA, MODELS, sha
 from .styles import classify
+from .beard import facial_hair
 
 V = mp.tasks.vision
 
@@ -83,7 +84,7 @@ def descriptor(rgb,mask,land):
 
 
 def analyze(path,restore=False):
-    cache = DATA/"photo-cache"/(sha(path)+f"-v6-{int(restore)}.npz")
+    cache = DATA/"photo-cache"/(sha(path)+f"-v7-{int(restore)}.npz")
     if cache.exists():
         with np.load(cache,allow_pickle=False) as data:
             return dict(data)
@@ -138,7 +139,11 @@ def analyze(path,restore=False):
     smooth = cv2.GaussianBlur(lum*support,(0,0),sigma)/np.maximum(.01,cv2.GaussianBlur(support,(0,0),sigma))
     gain = np.clip((np.median(lum[skin])+1)/(smooth+1),.82,1.22)**.4
     rgb = np.uint8(np.clip(rgb*np.where(skin,gain,1)[:,:,None],0,255))
-    result = dict(rgb=rgb,points=pts,rotation=rotation,mask=mask,hair=hair,style=style,clip=clip,
+    try:
+        beard,beard_colour = facial_hair(rgb,mask,pts)
+    except (ValueError,cv2.error):
+        beard,beard_colour = np.zeros(mask.shape,np.float32),np.array([40.,32.,28.],np.float32)
+    result = dict(rgb=rgb,beard=beard,beard_colour=beard_colour,points=pts,rotation=rotation,mask=mask,hair=hair,style=style,clip=clip,
                   expression=expression,
                   # Sharper portraits dominate: blurry crops otherwise average into a ghosted face.
                   quality=np.array(min(width/250,1)**1.5*max(.12,abs(rotation[2,2]))**2))
